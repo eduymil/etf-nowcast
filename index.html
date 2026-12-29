@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Live ETF price</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--mute:#555;--grid:#e4e4e4;--est:#d9480f;--act:#1f5fbf;--online:#fff;--card:#f4f4f3;--edge:#d6d6d6;--up:#1f7a33;--down:#c02626}
+@media(prefers-color-scheme:dark){:root{--bg:#161616;--fg:#eee;--mute:#b4b4b4;--grid:#292929;--est:#ff8a4c;--act:#6aa7ff;--online:#111;--card:#222;--edge:#3d3d3d;--up:#69db7c;--down:#ff8787}}
+*{box-sizing:border-box}
+body{margin:0 auto;padding:20px 20px 32px;max-width:1400px;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,sans-serif}
+.num,#price,#cur b{font-variant-numeric:tabular-nums}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.funds{display:flex;gap:8px}.funds button{font-size:18px;font-weight:600;padding:6px 18px}
+#mkt{color:var(--mute)}#mkt i{display:inline-block;width:8px;height:8px;border-radius:50%;border:2px solid var(--mute);margin-right:6px}
+#mkt.open i{background:var(--up);border-color:var(--up)}
+#price{font-size:60px;line-height:1.1;font-weight:650;letter-spacing:-.02em;margin-top:10px;min-height:66px}
+#sub{min-height:24px;color:var(--mute)}
+.up{color:var(--up)}.down{color:var(--down)}#chg{font-weight:600}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:10px 20px;flex-wrap:wrap;margin:18px 0 6px}
+.ranges{display:flex;gap:6px}
+button{font:inherit;padding:5px 12px;border-radius:7px;border:1px solid var(--edge);background:none;color:var(--fg);cursor:pointer}
+button:hover{background:var(--card)}button:active{scale:.97}
+button[aria-pressed=true]{background:var(--fg);border-color:var(--fg);color:var(--bg)}
+:is(button,canvas,summary):focus-visible{outline:2px solid var(--fg);outline-offset:3px}
+.legend{font-size:15px;display:flex;gap:16px;flex-wrap:wrap}
+.key{display:inline-block;vertical-align:middle;margin-right:8px;width:22px;border-top:4px solid}.key.e{border-color:var(--est)}.key.a{border-color:var(--act)}.key.c{border-top:3px dotted var(--fg)}
+canvas{width:100%;height:clamp(300px,calc(100dvh - 335px),700px);display:block;touch-action:pan-y;cursor:crosshair;user-select:none;border-radius:4px}
+canvas.drag{cursor:grabbing}
+.hint{color:var(--mute);font-size:14px;margin:8px 0 0}
+#err{margin:10px 0 0;color:var(--down)}#err:empty{display:none}
+details{margin-top:14px;border-top:1px solid var(--grid);padding-top:12px}
+summary{cursor:pointer;width:max-content;max-width:100%}
+details p{max-width:70ch;margin:10px 0}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 20px;margin:10px 0 0}dt{color:var(--mute)}dd{margin:0}
+/* the price label that travels with the pointer */
+#cur{position:fixed;left:0;top:0;z-index:10;pointer-events:none;visibility:hidden;white-space:nowrap;background:var(--bg);border:1px solid var(--edge);border-radius:9px;padding:10px 14px;box-shadow:0 4px 16px rgb(0 0 0/.22);font-size:14px;color:var(--mute)}
+#cur b{display:block;font-size:30px;line-height:1.2;color:var(--fg)}
+#cur .h{color:var(--fg);font-weight:600}#cur .key{width:16px}
+#cH{font-size:18px}#cV{font-variant-numeric:tabular-nums}#cD{border-bottom:1px solid var(--edge);padding-bottom:7px;margin-bottom:7px}
+#cur div:empty{display:none}
+@media(max-width:560px){#price{font-size:42px}dl{grid-template-columns:1fr}dd{margin-bottom:6px}}
+</style></head><body>
+<header>
+  <div class="top"><h1 class="sr">Live ETF price</h1><div class="funds" id="funds" role="group" aria-label="Fund"></div><span id="mkt"></span></div>
+  <div id="price">Loading…</div>
+  <div id="sub"><span id="chg"></span> <span id="since"></span></div>
+</header>
+<main>
+  <div class="bar">
+    <div class="ranges" role="group" aria-label="Time range">
+      <button data-r="latest">Latest</button><button data-r="3600">1 hour</button><button data-r="86400">1 day</button><button data-r="604800">1 week</button>
+    </div>
+    <div class="legend"><span><i class="key e"></i>Estimated <span data-t="name"></span></span><span><i class="key a"></i>Last actual trade</span></div>
+  </div>
+  <canvas id="c" tabindex="0" role="slider" aria-label="Price over time. Use the left and right arrow keys to read the price at any time." aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"></canvas>
+  <p class="hint">Move left or right for the estimated price at that time, up or down for the price at that height. Scroll to zoom, drag to move, Esc to hide or show the cursor price.</p>
+  <p id="err" role="status"></p>
+  <details><summary>How this price is estimated</summary>
+    <p><span data-t="about"></span> Between trades, this page takes the last real trade and moves it by the same percentage as <span data-t="index"></span> futures. It is an estimate, not a price you can trade at.</p>
+    <p id="closedNote"></p>
+    <dl class="num"><dt>Last actual trade</dt><dd id="fLast"></dd><dt><span data-t="index"></span> futures</dt><dd id="fNq"></dd><dt>Typical error</dt><dd id="fErr"></dd><dt>Futures source</dt><dd id="fSrc"></dd><dt>Last updated</dt><dd id="fUpd"></dd></dl>
+  </details>
+</main>
+<div id="cur" aria-hidden="true"><div class="h" id="cH"><i class="key c"></i>At this height <span id="cV"></span></div><div class="s" id="cD"></div><div id="cT"></div><div class="h"><i class="key e"></i>Estimated <span data-t="name"></span></div><b id="cP"></b><div id="cK"></div><div id="cA"><i class="key a"></i><span id="cL"></span></div></div>
+<script>
+// To add a fund: list it here, and its symbols in server.py
+const FUNDS={
+  QQQA:{etf:'QQQA.SW',fut:'NQ=F',index:'Nasdaq-100',market:'Swiss',about:'QQQA trades only a few times an hour in Zurich, and not at all overnight.'},
+  SPYL:{etf:'SPYL.L',fut:'ES=F',index:'S&P 500',market:'London',about:'This is the US dollar listing of SPYL in London. It has gaps between trades, does not trade overnight, and Yahoo shows its trades late.'}};
+const $=id=>document.getElementById(id),cv=$('c'),nowS=()=>Date.now()/1000;
+const get=async s=>{const r=await fetch('/api/chart?symbol='+encodeURIComponent(s)),j=await r.json();
+  if(!j.chart||!j.chart.result)throw new Error(s+': '+(j.error||'no data'));
+  const x=j.chart.result[0],t=x.timestamp||[],c=(x.indicators.quote[0]||{}).close||[];
+  const pts=[];for(let i=0;i<t.length;i++)if(c[i]!=null)pts.push([t[i],c[i]]);return{pts,meta:x.meta}};
+// index of the last point at or before ts
+const idx=(pts,ts)=>{let lo=0,hi=pts.length-1,r=-1;while(lo<=hi){const m=(lo+hi)>>1;if(pts[m][0]<=ts){r=m;lo=m+1}else hi=m-1}return r};
+const at=(pts,ts)=>pts[idx(pts,ts)]||null;
+const usd=v=>'$'+v.toFixed(3),nqf=v=>v.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+const pct=r=>(r>=0?'▲ ':'▼ ')+Math.abs(r*100).toFixed(2)+'%';
+const sameDay=(a,b)=>new Date(a*1000).toDateString()===new Date(b*1000).toDateString();
+const fmtT=(t,day)=>new Date(t*1000).toLocaleString([],{...(day&&{weekday:'short',day:'numeric',month:'short'}),hour:'2-digit',minute:'2-digit'});
+const when=t=>fmtT(t,!sameDay(t,nowS()));
+const GAP=1800; // no futures data for this long = futures were closed
+
+// One price per minute. Each point is [time, price, last trade, futures price or null]; at a trade, the price IS the trade.
+function build(etf,nq){
+  const Q=[];let k=-1,base=null;
+  // scale from the futures price nearest the trade; if futures history starts well after it, there is
+  // nothing sound to scale from, so add no estimates until the next trade
+  const trade=p=>{const i=idx(nq,p[0]),n=nq[i],m=nq[i+1];
+    base=n&&(!m||p[0]-n[0]<=m[0]-p[0])?n:n||m[0]-p[0]<=GAP?m:null;Q.push([p[0],p[1],p,n?n[1]:null])};
+  for(const n of nq){
+    while(k+1<etf.length&&etf[k+1][0]<=n[0])trade(etf[++k]);
+    if(base&&etf[k][0]!==n[0])Q.push([n[0],etf[k][1]*n[1]/base[1],etf[k],n[1]]);
+  }
+  while(k+1<etf.length)trade(etf[++k]);
+  return Q}
+// how far off the estimate was over the last session, predicting each trade from the one ~15 min earlier
+function backtest(etf,nq){
+  let i=etf.length-1;while(i>0&&etf[i][0]-etf[i-1][0]<3*3600)i--;
+  const ses=etf.slice(i),errs=[];
+  for(const [t,p] of ses){const b=at(ses,t-900);if(!b)continue;const nb=at(nq,b[0]),nt=at(nq,t);if(nb&&nt)errs.push(Math.abs(b[1]*nt[1]/nb[1]/p-1))}
+  return errs.length?errs.reduce((a,b)=>a+b)/errs.length:null}
+
+let fund=null,views={},timer,view=null,geo=null,drag=null,ptr=null,keyT=null,curOn=true;
+// viewport is {span, off}: right edge = now + off, so the chart keeps following live time
+let vp=null,preset='latest';
+const PL=12,PR=86,PT=14,PB=30,MINSPAN=600,MAXSPAN=8*86400;
+function latestVp(){const now=nowS(),left=Math.max(view.Q[0][0],Math.min(now-6*3600,view.last[0]-3*3600)),span=Math.min(MAXSPAN,(now-left)/.95);return{span,off:span*.05}}
+const curVp=()=>preset==='latest'?latestVp():vp;
+function clampVp(v){const now=nowS(),span=Math.min(MAXSPAN,Math.max(MINSPAN,v.span)),lo=view.Q[0][0]+span*.9-now,hi=span*.5;
+  return{span,off:Math.min(hi,Math.max(Math.min(lo,hi),v.off))}}
+function setRange(r){preset=r;keyT=null;
+  if(r!=='latest'&&view){const now=nowS(),span=Math.min(+r,(now-view.Q[0][0])/.95);vp={span,off:span*.05}}draw()}
+const range=()=>{const v=curVp(),t1=nowS()+v.off;return[t1-v.span,t1]};
+const STEPS=[60,120,300,600,900,1800,3600,7200,10800,21600,43200,86400,172800,345600];
+function ticks(a,b,px){const want=Math.max(2,Math.floor(px/95)),step=STEPS.find(s=>(b-a)/s<=want)||604800;
+  const o=new Date().getTimezoneOffset()*60,out=[];for(let t=Math.ceil((a-o)/step)*step+o;t<=b;t+=step)out.push(t);return{out,step}}
+const yStep=r=>{const e=10**Math.floor(Math.log10(r)),m=r/e;return(m>=5?5:m>=2?2:1)*e};
+
+// What the cursor is reading: a moment on the chart, or the live price anywhere else
+function reading(){
+  if(!view||!geo)return null;
+  const live={live:true,p:view.cur};
+  let x;
+  if(keyT!=null)x=geo.X(keyT);
+  else{if(!ptr)return null;
+    const r=cv.getBoundingClientRect(),over=drag||(ptr.x>=r.left&&ptr.x<=r.right&&ptr.y>=r.top&&ptr.y<=r.bottom&&document.elementFromPoint(ptr.x,ptr.y)===cv);
+    if(!over)return ptr.touch?null:live;
+    x=ptr.x-r.left}
+  const now=nowS(),t=keyT??geo.tX(Math.min(geo.W-PR,Math.max(PL,x)));
+  if(t>=now)return{...live,chart:true,t}; // past the end of the line: carry the latest estimate forward
+  // a trade within a few pixels wins, so the dots are easy to hit
+  const {etf,Q}=view,i=idx(etf,t),near=[etf[i],etf[i+1]].filter(e=>e&&Math.abs(geo.X(e[0])-x)<=5).sort((a,b)=>Math.abs(a[0]-t)-Math.abs(b[0]-t))[0];
+  if(keyT==null&&near)return{p:at(Q,near[0]),chart:true,t:near[0]};
+  const p=at(Q,t)||Q[0];
+  return{p,chart:true,t:t-p[0]>120?t:p[0]}}
+
+function draw(){
+  if(!view)return;const {Q,etf,cur}=view;
+  for(const b of document.querySelectorAll('[data-r]'))b.setAttribute('aria-pressed',b.dataset.r===preset);
+  const dpr=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;cv.width=W*dpr;cv.height=H*dpr;
+  const g=cv.getContext('2d');g.scale(dpr,dpr);
+  const st=getComputedStyle(document.documentElement),css=n=>st.getPropertyValue(n);
+  const now=nowS(),[tmin,tmax]=range(),PW=W-PL-PR;
+  const X=t=>PL+(t-tmin)/(tmax-tmin)*PW,tX=x=>tmin+(x-PL)/PW*(tmax-tmin);
+  geo={W,PW,X,tX};
+  const from=Math.max(0,idx(Q,tmin)),to=Math.max(from,idx(Q,tmax)),vis=Q.slice(from,to+1);
+  let lo=Infinity,hi=-Infinity;for(const p of vis){lo=Math.min(lo,p[1],p[2][1]);hi=Math.max(hi,p[1],p[2][1])}
+  const pad=Math.max((hi-lo)*.1,hi*.0005);lo-=pad;hi+=pad;
+  const Y=v=>PT+(hi-v)/(hi-lo)*(H-PT-PB);
+  const r=curOn?reading():null,onChart=r&&r.chart,liveTag=now>=tmin&&now<=tmax;
+  // the price at the pointer's height, whatever the lines are doing
+  const ly=onChart&&keyT==null?Math.min(H-PB,Math.max(PT,ptr.y-cv.getBoundingClientRect().top)):null;
+  if(ly!=null)r.level=hi-(ly-PT)/(H-PT-PB)*(hi-lo);
+  // price tags on the axis, most important first; a later one that would overlap is moved clear
+  const tags=[],addTag=(v,bg,fg)=>{const y=Math.min(H-PB-13,Math.max(13,Y(v)));
+    const free=[y,...tags.flatMap(o=>[o.y-27,o.y+27])].filter(c=>c>=13&&c<=H-13&&tags.every(o=>Math.abs(o.y-c)>=27));
+    tags.push({v,bg,fg,y:free.sort((a,b)=>Math.abs(a-y)-Math.abs(b-y))[0]??y})};
+  if(ly!=null)addTag(r.level,'--fg','--bg');else if(onChart&&!r.live)addTag(r.p[1],'--fg','--bg');
+  if(liveTag){addTag(cur[1],'--est','--online');addTag(view.last[1],'--act','--online')}
+  g.font='14px system-ui';g.lineWidth=1;g.fillStyle=css('--mute');g.strokeStyle=css('--grid');g.textAlign='left';
+  const ys=yStep((hi-lo)/Math.max(2,Math.floor((H-PT-PB)/110))),dec=Math.max(2,-Math.floor(Math.log10(ys)+1e-9));
+  for(let v=Math.ceil(lo/ys)*ys;v<=hi;v+=ys){const y=Y(v);g.beginPath();g.moveTo(PL,y);g.lineTo(W-PR,y);g.stroke();
+    if(!tags.some(o=>Math.abs(o.y-y)<21))g.fillText('$'+v.toFixed(dec),W-PR+8,y+5)}
+  const {out,step}=ticks(tmin,tmax,PW);g.textAlign='center';
+  for(const t of out){const d=new Date(t*1000),x=X(t);if(x<PL+30||x>W-PR-10)continue;
+    g.fillText(step>=86400||(d.getHours()===0&&d.getMinutes()===0)?d.toLocaleDateString([],{weekday:'short',day:'numeric'}):fmtT(t),x,H-6)}
+  g.save();g.beginPath();g.rect(PL,0,PW,H);g.clip();
+  // solid where there is data; a faint flat hold where futures were closed
+  const seg=(pts,faint)=>{g.beginPath();pts.forEach((p,i)=>i?g.lineTo(X(p[0]),Y(p[1])):g.moveTo(X(p[0]),Y(p[1])));
+    g.globalAlpha=faint?.5:1;g.setLineDash(faint?[2,4]:[]);g.stroke();g.globalAlpha=1;g.setLineDash([])};
+  g.lineJoin='round';g.lineWidth=3;
+  // actual: the last traded price, held until the next trade
+  const tr=etf.slice(Math.max(0,idx(etf,tmin)),idx(etf,tmax)+1),held=[];
+  tr.forEach((e,i)=>{held.push(e,[i+1<tr.length?tr[i+1][0]:Math.min(now,tmax),e[1]])});
+  g.strokeStyle=css('--act');if(held.length)seg(held);
+  g.strokeStyle=css('--est');
+  const pts=to+1<Q.length?vis.concat([Q[to+1]]):vis;let run=[pts[0]];
+  for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i];if(b[0]-a[0]>GAP){seg(run);seg([a,[b[0],a[1]],b],true);run=[]}run.push(b)}
+  seg(run);if(now>cur[0])seg([cur,[now,cur[1]]],now-cur[0]>GAP);if(tmax>now)seg([[now,cur[1]],[tmax,cur[1]]],true);
+  const dot=(x,y,r,col)=>{g.beginPath();g.arc(x,y,r,0,7);g.fillStyle=css(col);g.fill();g.lineWidth=2;g.strokeStyle=css('--bg');g.stroke()};
+  // mark single trades only when there is room to tell them apart
+  if(PW/tr.length>9)for(const e of etf)if(e[0]>=tmin&&e[0]<=tmax)dot(X(e[0]),Y(e[1]),4.5,'--act');
+  dot(X(now),Y(cur[1]),7,'--est');
+  if(onChart){const x=X(r.t),y=Y(r.p[1]);g.strokeStyle=css('--mute');g.lineWidth=1;g.beginPath();g.moveTo(x,PT);g.lineTo(x,H-PB);g.stroke();
+    if(ly!=null){g.strokeStyle=css('--fg');g.lineWidth=2;g.setLineDash([2,5]);g.beginPath();g.moveTo(PL,ly);g.lineTo(W-PR,ly);g.stroke();g.setLineDash([])}
+    if(tmin<=r.p[2][0]||r.t>=r.p[2][0])dot(x,Y(r.p[2][1]),6,'--act');
+    dot(x,y,7,'--est')}
+  g.restore();
+  g.textAlign='center';g.font='600 15px system-ui';
+  for(const o of tags){g.fillStyle=css(o.bg);g.beginPath();g.roundRect(W-PR+2,o.y-13,PR-2,26,5);g.fill();g.fillStyle=css(o.fg);g.fillText(usd(o.v),W-PR/2+1,o.y+5)}
+  label(r,onChart&&{x:X(r.t),y:Y(r.p[1])})}
+
+function label(r,pos){
+  const el=$('cur');if(!r)return el.style.visibility='hidden';
+  const p=r.p,now=nowS(),future=r.live&&r.t>now+60,L=p[2];
+  $('cT').textContent=!r.chart||r.live&&!future?'Now, '+fmtT(now):fmtT(r.t,true);
+  $('cP').textContent=usd(p[1]);
+  $('cH').hidden=$('cD').hidden=r.level==null;
+  if(r.level!=null){$('cV').textContent=usd(r.level);$('cD').textContent=pct(r.level/view.cur[1]-1)+' from the price now'}
+  $('cK').textContent=future?'Latest estimate, not a forecast':r.live?(fresh()?'':freshText()):r.t-p[0]>GAP?'No futures data since '+fmtT(p[0],!sameDay(p[0],r.t)):'';
+  $('cL').textContent=`Last trade ${usd(L[1])}, ${fmtT(L[0],!sameDay(L[0],r.chart?r.t:now))}`;
+  if(keyT!=null){const R=cv.getBoundingClientRect();place(R.left+pos.x,R.top+pos.y)}else place(ptr.x,ptr.y);
+  el.style.visibility='visible';
+  if(r.chart){cv.setAttribute('aria-valuemin',Math.round(view.Q[0][0]));cv.setAttribute('aria-valuemax',Math.round(nowS()));cv.setAttribute('aria-valuenow',Math.round(r.t));
+    cv.setAttribute('aria-valuetext',`${fmtT(r.t,true)}, estimated ${usd(p[1])}, ${$('cL').textContent}`)}}
+// beside the pointer, flipped when it would leave the window
+function place(x,y){const el=$('cur'),w=el.offsetWidth,h=el.offsetHeight,vw=document.documentElement.clientWidth;
+  let l=x+16,t=y+18;if(l+w>vw-6)l=x-w-14;if(t+h>innerHeight-6)t=y-h-12;
+  el.style.transform=`translate(${Math.max(6,l)}px,${Math.max(6,t)}px)`}
+
+const fresh=()=>nowS()-view.cur[0]<180;
+const freshText=()=>fresh()?(view.trades.has(view.cur[0])?'Actual trade':'Live estimate'):'Estimate as of '+when(view.cur[0]);
+async function refresh(){
+  const f=fund,F=FUNDS[f];clearTimeout(timer);
+  try{
+    const [e,n]=await Promise.all([get(F.etf),get(F.fut)]);let etf=e.pts;
+    // no intraday trades returned (e.g. long holiday): fall back to Yahoo's last regular-market price
+    if(!etf.length&&e.meta.regularMarketPrice)etf=[[e.meta.regularMarketTime,e.meta.regularMarketPrice]];
+    if(!etf.length||!n.pts.length)throw new Error('no price data yet');
+    const nq=n.pts,Q=build(etf,nq);
+    views[f]={Q,etf,last:etf[etf.length-1],cur:Q[Q.length-1],trades:new Set(etf.map(p=>p[0])),mae:backtest(etf,nq),
+      fut:nq[nq.length-1],live:n.meta.liveFrom,hours:(e.meta.currentTradingPeriod||{}).regular,updated:new Date()};
+    if(f!==fund)return; // switched funds while loading
+    view=views[f];$('err').textContent='';render();
+  }catch(err){
+    if(f!==fund)return;
+    $('err').textContent=`Couldn't update the price (${err.message}). `+(view?`Showing the price from ${when(view.cur[0])}. `:'')+'Trying again every 5 seconds.';
+    if(!view)$('price').textContent='–'}
+  clearTimeout(timer);timer=setTimeout(refresh,5000)}
+function render(){
+  const {last,cur,mae,fut,live,hours,updated}=view,F=FUNDS[fund],now=nowS(),d=cur[1]/last[1]-1;
+  const open=hours?now>=hours.start&&now<hours.end:now-last[0]<1800;
+  $('price').textContent=usd(cur[1]);document.title=usd(cur[1])+' '+fund;
+  $('chg').textContent=pct(d);$('chg').className=d>=0?'up':'down';
+  $('since').textContent=`since the last trade at ${usd(last[1])} (${when(last[0])}). ${freshText()}.`;
+  const m=$('mkt');m.className=open?'open':'';m.replaceChildren(document.createElement('i'),`${F.market} market ${open?'open':'closed'}`);
+  $('closedNote').textContent=open?'':`The ${F.market} market is closed now, so the estimate has been running since the last trade. Expect it to be less exact than the typical error below.`;
+  $('fLast').textContent=`${usd(last[1])}, ${when(last[0])}`;
+  $('fNq').textContent=`${nqf(fut[1])}, ${when(fut[0])}`;
+  $('fErr').textContent=mae==null?'Not enough trades to measure':`${(mae*100).toFixed(2)}% when estimating 15 minutes ahead, last session`;
+  $('fSrc').textContent=live?`Yahoo until ${when(live)}, then live from the Hyperliquid ${F.index} perpetual, which also fills nights and weekends`:'Yahoo only, about 10 minutes behind (live feed unavailable)';
+  $('fUpd').textContent=updated.toLocaleTimeString();
+  draw()}
+function pickFund(f){
+  if(f===fund)return;fund=f;view=views[f]||null;vp=null;preset='latest';keyT=null;
+  for(const b of $('funds').children)b.setAttribute('aria-pressed',b.textContent===f);
+  for(const el of document.querySelectorAll('[data-t]'))el.textContent=el.dataset.t==='name'?f:FUNDS[f][el.dataset.t];
+  $('err').textContent='';
+  if(view)render();
+  else{cv.width=cv.width;$('cur').style.visibility='hidden';document.title=f+' live price';$('price').textContent='Loading…';
+    for(const id of ['chg','since','mkt','closedNote','fLast','fNq','fErr','fSrc','fUpd'])$(id).textContent=''}
+  refresh()}
+// the address remembers the fund, so each one can be bookmarked: /#SPYL
+const fromHash=()=>{const f=location.hash.slice(1).toUpperCase();pickFund(Object.hasOwn(FUNDS,f)?f:'QQQA')};
+
+let queued=false;const redraw=()=>{if(!queued){queued=true;requestAnimationFrame(()=>{queued=false;draw()})}};
+const track=ev=>{ptr={x:ev.clientX,y:ev.clientY,touch:ev.pointerType==='touch'};keyT=null};
+addEventListener('pointermove',ev=>{track(ev);
+  if(drag){const dx=ev.clientX-drag.x;if(Math.abs(dx)>3&&!drag.moved){drag.moved=true;cv.classList.add('drag')}
+    if(drag.moved){preset=null;vp=clampVp({span:drag.span,off:drag.off-dx/geo.PW*drag.span})}}
+  redraw()});
+addEventListener('pointerdown',ev=>{track(ev);redraw()});
+document.documentElement.addEventListener('pointerleave',()=>{if(!drag){ptr=null;redraw()}});
+cv.addEventListener('pointerdown',ev=>{if(!view||ev.button)return;drag={x:ev.clientX,...curVp(),moved:false};cv.setPointerCapture(ev.pointerId)});
+const endDrag=ev=>{drag=null;cv.classList.remove('drag');if(ev.type==='pointercancel')ptr=null;redraw()};
+cv.addEventListener('pointerup',endDrag);cv.addEventListener('pointercancel',endDrag);
+cv.addEventListener('wheel',ev=>{if(!view||!geo)return;ev.preventDefault();const v=curVp(),[,b]=range();keyT=null;
+  if(Math.abs(ev.deltaX)>Math.abs(ev.deltaY))vp=clampVp({span:v.span,off:v.off+ev.deltaX/geo.PW*v.span}); // trackpad sideways = pan
+  else{const tc=geo.tX(ev.offsetX),span=Math.min(MAXSPAN,Math.max(MINSPAN,v.span*Math.exp(ev.deltaY*(ev.ctrlKey?.01:.0015))));
+    vp=clampVp({span,off:tc+(b-tc)*span/v.span-nowS()})} // zoom around the cursor
+  preset=null;redraw()},{passive:false});
+cv.addEventListener('dblclick',()=>setRange('latest'));
+cv.addEventListener('keydown',ev=>{if(!view||!geo)return;
+  const dir={ArrowLeft:-1,ArrowRight:1}[ev.key],now=nowS(),[a,b]=range();
+  if(dir)keyT=(keyT??now)+dir*(b-a)/geo.PW*(ev.shiftKey?50:5);
+  else if(ev.key==='Home')keyT=a;else if(ev.key==='End')keyT=now;else return;
+  ev.preventDefault();curOn=true;keyT=Math.min(now,Math.max(view.Q[0][0],keyT));
+  // keep the reading in view
+  if(keyT<a||keyT>b){const v=curVp();vp=clampVp({span:v.span,off:v.off+(keyT<a?keyT-a-v.span*.1:keyT-b+v.span*.1)});preset=null}
+  redraw()});
+cv.addEventListener('blur',()=>{keyT=null;redraw()});
+addEventListener('keydown',ev=>{if(ev.key==='Escape'){curOn=!curOn;redraw()}});
+for(const b of document.querySelectorAll('[data-r]'))b.onclick=()=>setRange(b.dataset.r);
+addEventListener('resize',redraw);addEventListener('scroll',redraw,{passive:true});
+for(const f in FUNDS){const b=document.createElement('button');b.textContent=f;b.onclick=()=>location.hash=f;$('funds').append(b)}
+addEventListener('hashchange',fromHash);fromHash();setInterval(draw,1000);
+</script></body></html>
